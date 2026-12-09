@@ -180,7 +180,8 @@ test('the quick helper answers question after question from one running process'
 })
 
 test('enable.js keeps other settings, starts the server, and off undoes both', async () => {
-  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-on-'))
+  // realpath: on macOS the temp folder is a link (/var -> /private/var) and a process reports the real one as its cwd
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sim-on-')))
   const settings = path.join(project, '.claude', 'settings.local.json')
   const run = (...args) => new Promise(ok => spawn(process.execPath, [path.join(__dirname, 'enable.js'), ...args],
     { cwd: project, env: { ...process.env, PORT: 4398 } }).on('exit', ok))
