@@ -1,0 +1,896 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulator</title>
+<!-- shortcut: the editor loads from a CDN, so the page needs internet; vendor the files to work offline. -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/dialog/dialog.min.css">
+<style>
+  /* --dir: the reading direction of the chosen language; the three columns keep their order either way */
+  :root { --dir: ltr; --bg: #0b1220; --panel: #111a2e; --raised: #17233d; --line: #22304d; --text: #e3e9f5; --dim: #8494b0; --accent: #6ea8ff; --ok: #5fd08a; --bad: #ff8f8f; --warn: #f2c66d; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", Tahoma, sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  #lang { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+  header { display: flex; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); direction: var(--dir); }
+  header strong { color: var(--accent); white-space: nowrap; }
+  #now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+  #now.busy { color: var(--text); }
+  #now.busy::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1s infinite; }
+  header label, #pointer label { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
+  #pointer { display: flex; align-items: center; gap: 12px; padding: 4px 14px; direction: var(--dir); font-size: 13px; background: var(--raised); border-bottom: 1px solid var(--line); }
+  #pointerText { direction: ltr; unicode-bidi: isolate; font: 12px Consolas, monospace; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px 1fr 1fr; gap: 1px; background: var(--line); }
+  #side #tree, #side #hits { flex: 2; }
+  #chat { flex: 3; min-height: 0; overflow: auto; margin: 0; padding: 6px; list-style: none; direction: var(--dir); font-size: 13px; }
+  #chat li { margin-bottom: 6px; padding: 6px 9px; border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
+  #chat li.user { background: var(--raised); border-inline-start: 3px solid var(--accent); }
+  #chat small { display: block; color: var(--dim); font-size: 11px; }
+  #chat div { white-space: pre-wrap; }
+  #chat pre { margin: 4px 0; padding: 6px; direction: ltr; text-align: left; overflow: auto; background: var(--bg); border-radius: 4px; }
+  #chat code, #chat pre { font: 12px/1.5 Consolas, Tahoma, monospace; }
+  #chat code { direction: ltr; unicode-bidi: isolate; color: #c3e88d; }
+  #link { margin: 0; padding: 4px 12px; direction: var(--dir); font-size: 12px; color: var(--dim); background: var(--raised); border-bottom: 1px solid var(--line); }
+  #link.on { color: var(--ok); }
+  #mode { display: flex; direction: var(--dir); border-top: 1px solid var(--line); }
+  #mode button { flex: 1; padding: 4px; border: 0; border-bottom: 2px solid transparent; background: var(--panel); font-size: 12px; color: var(--dim); cursor: pointer; }
+  #mode button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  #quick { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; direction: var(--dir); }
+  #quick .act { margin: 0; }
+  #say { display: flex; gap: 6px; padding: 0 6px 6px; direction: var(--dir); }
+  #msg { flex: 1; min-width: 0; padding: 5px 8px; resize: none; direction: var(--dir); border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font: inherit; color: inherit; }
+  #say button { padding: 0 12px; border: 1px solid var(--accent); border-radius: 4px; background: var(--raised); color: var(--accent); cursor: pointer; }
+  #listenRow { display: flex; align-items: center; gap: 6px; padding: 0 8px 6px; direction: var(--dir); font-size: 12px; color: var(--dim); cursor: pointer; }
+  section { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  h2 { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 6px 12px; font-size: 12px; font-weight: 600; color: var(--dim); background: var(--panel); border-bottom: 1px solid var(--line); direction: var(--dir); white-space: nowrap; }
+  #fname { direction: ltr; font-family: Consolas, monospace; overflow: hidden; text-overflow: ellipsis; }
+  #role { margin: 0; padding: 6px 12px; direction: var(--dir); font-size: 13px; background: var(--raised); border-bottom: 1px solid var(--line); }
+  #find { padding: 6px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #q, #url { width: 100%; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+  #q { direction: var(--dir); }
+  #tree, #hits, .pane { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 0; }
+  #tree div, #tree button { display: block; width: 100%; padding: 2px 10px; border: 0; background: none; font: 13px Consolas, monospace; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tree div { color: var(--dim); }
+  #tree button, #hits button, #tabs button, #nav button, .act { cursor: pointer; }
+  #tree small { margin-left: 8px; color: var(--dim); font: 11px "Segoe UI", Tahoma, sans-serif; }
+  #tree button:hover, #hits button:hover, #log button:hover { background: var(--line); }
+  #tree button.current { background: var(--raised); }
+  #tree button.hot { color: var(--ok); }
+  #tree button.hot::after { content: " ●"; animation: pulse 1s infinite; }
+  #hits { list-style: none; }
+  #hits li { padding: 4px 10px; color: var(--dim); direction: var(--dir); }
+  #hits button { display: block; width: 100%; padding: 3px 0; border: 0; background: none; text-align: left; direction: ltr; }
+  #hits span { display: block; font: 11px Consolas, monospace; color: var(--accent); }
+  #hits code { display: block; font: 12px Consolas, Tahoma, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #editor { flex: 3; min-height: 0; }
+  .CodeMirror { height: 100%; font: 13px/1.5 Consolas, Tahoma, monospace; } /* Tahoma: Consolas has no Arabic glyphs */
+  .cm-s-material-darker.CodeMirror, .cm-s-material-darker .CodeMirror-gutters { background: var(--bg); }
+  .cm-s-material-darker .CodeMirror-activeline-background { background: var(--panel); }
+  /* !important: the active-line highlight sits on the same line and would hide these */
+  .changed { background: rgba(95, 208, 138, .2) !important; }
+  .linked { background: rgba(110, 168, 255, .25) !important; }
+  #tabs { display: flex; direction: var(--dir); background: var(--panel); border-block: 1px solid var(--line); }
+  #tabs button { padding: 5px 14px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 12px; color: var(--dim); }
+  #tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  #tabs button.alert { color: var(--bad); }
+  .pane { flex: 2; list-style: none; direction: var(--dir); font-size: 13px; }
+  .pane > li, .pane > details { padding: 3px 12px; border-bottom: 1px solid var(--panel); overflow-wrap: anywhere; }
+  .pane > li.say { background: var(--panel); border-inline-start: 3px solid var(--accent); }
+  .pane time { color: var(--dim); font-size: 11px; margin-inline-end: 6px; }
+  .pane b { color: var(--accent); font-weight: 600; }
+  .pane span, #log button { direction: ltr; unicode-bidi: isolate; font: 12px Consolas, monospace; word-break: break-all; }
+  #log button { border: 0; background: none; padding: 0 2px; cursor: pointer; text-decoration: underline; text-align: start; }
+  #console li.warn b { color: var(--warn); }
+  #console li.error, #console li.error b { color: var(--bad); }
+  .pane summary { cursor: pointer; }
+  .pane pre { margin: 4px 0; padding: 6px; direction: ltr; text-align: left; overflow: auto; max-height: 220px; background: var(--panel); border-radius: 4px; font: 12px/1.5 Consolas, Tahoma, monospace; }
+  .pane pre .del { color: var(--bad); }
+  .pane pre .add { color: var(--ok); }
+  .act { margin-inline-end: 8px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); font-size: 12px; }
+  #nav { display: flex; gap: 6px; padding: 6px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #url { flex: 1; font: 12px Consolas, monospace; }
+  #nav button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); white-space: nowrap; }
+  #nav button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  #stage { flex: 3; min-height: 0; display: flex; justify-content: center; background: #060a14; }
+  #frame { flex: 1; min-width: 0; border: 0; background: #fff; }
+  #explain { flex: 2; min-height: 0; overflow: auto; padding: 4px 14px 14px; direction: var(--dir); }
+  #explain h3 { margin: 12px 0 2px; font-size: 13px; color: var(--accent); }
+  #explain p, #explain ol, #explain ul { margin: 2px 0; }
+  #explain ol, #explain ul { padding-inline-start: 20px; }
+  #explain code { direction: ltr; unicode-bidi: isolate; font: 12px Consolas, monospace; color: #c3e88d; }
+  #explain .go { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; text-align: start; }
+  #explain .trail { direction: ltr; text-align: left; font: 12px/1.9 Consolas, monospace; color: var(--dim); }
+  #chat li.working { background: none; color: var(--dim); font-size: 12px; }
+  #chat li.working::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 7px; border-radius: 50%; background: var(--ok); animation: pulse 1s infinite; }
+  #explain .swatch { display: inline-block; width: 11px; height: 11px; margin-inline-start: 6px; border: 1px solid var(--dim); border-radius: 2px; vertical-align: middle; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 170px 1fr; grid-template-rows: 1fr 1fr; }
+    #view { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <strong data-t="brand"></strong>
+  <span id="now" role="status" dir="auto" data-t="idle"></span>
+  <label data-t-title="inspectTip"><input type="checkbox" id="inspect" checked> <span data-t="inspect"></span></label>
+  <label data-t-title="followTip"><input type="checkbox" id="follow" checked> <span data-t="follow"></span></label>
+  <select id="lang" data-t-aria-label="language"></select>
+</header>
+<div id="pointer" hidden>
+  <label data-t-title="pointingTip"><input type="checkbox" id="pointing" checked> <span data-t="pointing"></span></label>
+  <span id="pointerText"></span>
+</div>
+<main>
+  <section id="side">
+    <form id="find" role="search"><input id="q" type="search" data-t-aria-label="searchAll" data-t-placeholder="searchAllPh"></form>
+    <h2 id="sideTitle" data-t="files"></h2>
+    <nav id="tree" data-t-aria-label="projectFiles"></nav>
+    <ol id="hits" hidden></ol>
+    <h2 data-t="chat"></h2>
+    <p id="link" role="status"></p>
+    <ol id="chat" data-t-aria-label="chat" aria-live="polite"></ol>
+    <div id="mode" role="group" data-t-aria-label="whoAnswers">
+      <button type="button" data-mode="quick" aria-pressed="false" data-t="quick" data-t-title="quickTip"></button>
+      <button type="button" data-mode="session" aria-pressed="true" data-t="session" data-t-title="sessionTip"></button>
+    </div>
+    <div id="quick" data-t-aria-label="quickQuestions"></div>
+    <form id="say">
+      <textarea id="msg" rows="2" data-t-aria-label="yourMessage" data-t-placeholder="msgPh"></textarea>
+      <button data-t="send"></button>
+    </form>
+    <label id="listenRow" data-t-title="listenTip"><input type="checkbox" id="listen"> <span data-t="listen"></span></label>
+  </section>
+  <section>
+    <h2><span id="fname" data-t="code"></span><span id="state"></span></h2>
+    <p id="role" data-t="pickFile"></p>
+    <div id="editor"></div>
+    <div id="tabs" role="tablist">
+      <button role="tab" data-pane="log" aria-selected="true" data-t="activity"></button>
+      <button role="tab" data-pane="changes" aria-selected="false" data-t="changes"></button>
+      <button role="tab" data-pane="console" aria-selected="false" data-t="pageMessages"></button>
+    </div>
+    <ol id="log" class="pane" data-t-aria-label="activityLog"></ol>
+    <div id="changes" class="pane" hidden></div>
+    <ol id="console" class="pane" hidden></ol>
+  </section>
+  <section id="view">
+    <h2 data-t="result"></h2>
+    <form id="nav">
+      <input id="url" data-t-aria-label="previewUrl" placeholder="/preview/index.html  ·  http://localhost:3000" spellcheck="false">
+      <button data-t-aria-label="refresh">↻</button>
+      <button type="button" data-w="375" aria-pressed="false" data-t="phone"></button>
+      <button type="button" data-w="768" aria-pressed="false" data-t="tablet"></button>
+      <button type="button" data-w="" aria-pressed="true" data-t="full"></button>
+    </form>
+    <div id="stage"><iframe id="frame" data-t-title="livePreview"></iframe></div>
+    <h2 data-t="inspector"></h2>
+    <div id="explain" aria-live="polite"></div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/meta.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/mode/loadmode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/xml-fold.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closetag.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/dialog/dialog.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/search.min.js"></script>
+<script type="module">
+const $ = id => document.getElementById(id)
+
+// Every word the page shows comes from lang/<code>.json: the interface, and the plain
+// meaning of each HTML tag and CSS property a beginner is likely to meet. English fills
+// whatever a translation leaves out, so a partial translation still works.
+const getJson = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u); return r.json() }
+let langs, EN, L, code
+try {
+  langs = await getJson('/api/langs')
+  let want = ''
+  try { want = localStorage.getItem('sim.lang') || '' } catch {}
+  code = [want, navigator.language.slice(0, 2), 'en'].find(c => langs.some(l => l.code === c))
+  EN = await getJson('/lang/en.json')
+  L = code === 'en' ? EN : await getJson(`/lang/${code}.json`)
+} catch (e) { // a server started before languages existed still serves this newer page
+  document.body.textContent = 'The simulator server is older than this page: stop it and start it again. · خادم المحاكي أقدم من هذه الصفحة: أوقفه وأعد تشغيله.'
+  throw e
+}
+const t = (k, ...a) => (L.ui?.[k] ?? EN.ui[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[i] ?? '')
+const pick = k => ({ ...EN[k], ...L[k] })
+const VERBS = pick('verbs'), LEVELS = pick('levels'), ROLES = pick('roles'), TAGS = pick('tags'), PROPS = pick('props')
+ROLES.htm = ROLES.html; ROLES.mjs = ROLES.js
+
+document.documentElement.lang = code
+document.documentElement.style.setProperty('--dir', L.dir || 'ltr')
+for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t)
+for (const a of ['title', 'placeholder', 'aria-label']) for (const e of document.querySelectorAll(`[data-t-${a}]`)) e.setAttribute(a, t(e.getAttribute('data-t-' + a)))
+$('explain').innerHTML = (L.help || EN.help).map(s => `<h3>${md(s.h)}</h3>` + (s.p ? `<p>${md(s.p)}</p>` : `<${s.ol ? 'ol' : 'ul'}>${(s.ol || s.ul).map(i => `<li>${md(i)}</li>`).join('')}</${s.ol ? 'ol' : 'ul'}>`)).join('')
+for (const l of langs) $('lang').append(new Option(l.name, l.code, false, l.code === code))
+// What is already on screen stays in the old language, so the page starts again in the new one.
+$('lang').onchange = () => { try { localStorage.setItem('sim.lang', $('lang').value) } catch {} location.reload() }
+
+const fileUrl = p => '/api/file?path=' + encodeURIComponent(p)
+const previewUrl = p => '/preview/' + p.split('/').map(encodeURIComponent).join('/')
+const ext = p => p.split('.').pop().toLowerCase()
+const isPage = p => /\.html?$/i.test(p)
+const lineOf = (src, pos) => src.slice(0, pos).split('\n').length - 1
+const short = (text, n) => text.length > n ? text.slice(0, n).replace(/\s+/g, ' ') + '…' : text
+const fetchText = async p => { const r = await fetch(fileUrl(p)); return r.ok ? r.text() : '' }
+const linesOf = m => m.to - m.from > 1 ? t('lines', m.from + 1, m.to) : m.to > m.from ? t('line', m.from + 1) : ''
+const DECL =/^\s*(--[\w-]+|[a-z-]+)\s*:\s*(.+?);?\s*$/ // one "property: value" line of a CSS rule
+
+CodeMirror.modeURL = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/%N/%N.min.js'
+const cm = CodeMirror($('editor'), {
+  lineNumbers: true, lineWrapping: true, theme: 'material-darker',
+  autoCloseBrackets: true, autoCloseTags: true, matchBrackets: true, styleActiveLine: true,
+  extraKeys: { 'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-/': 'toggleComment', 'Cmd-/': 'toggleComment' },
+})
+let files = [], current = null, saved = null, hot = null, saveTimer = 0, reloadTimer = 0, treeTimer = 0, lastLine = null
+let lastTool = { path: null, at: 0 } // the file the assistant last announced it would touch
+let pointed = null // what the user points at: sent with their next request or chat message
+let working = null, workText = '', workStart = 0 // the chat's progress line, while a message sent from here is being handled
+// Who answers the chat: 'session' (the live session, through its Stop hook) or 'quick' (the helper process).
+let mode = 'session', modeChosen = false, link = {}, helper = { available: false, loggedIn: null }, quickLi = null
+// The previewed page: its document (null when it is another origin), source file and that file's text.
+let doc = null, pagePath = null, pageSource = '', simStyle = null, linked = [], jumping = false, cursorTimer = 0, focusTimer = 0, findTimer = 0
+
+function now(text, busy) { $('now').textContent = text; $('now').classList.toggle('busy', !!busy) }
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag)
+  if (text != null) e.textContent = text
+  if (cls) e.className = cls
+  return e
+}
+
+function act(text, run) {
+  const b = el('button', text, 'act')
+  b.onclick = run
+  return b
+}
+
+const clock = at => el('time', new Date(at || Date.now()).toLocaleTimeString(code, { hour12: false }))
+
+function keep(list, item, max = 200) {
+  list.prepend(item)
+  while (list.children.length > max) list.lastChild.remove()
+  return item
+}
+
+function log(verb, target, extra, at) {
+  const li = el('li')
+  li.append(clock(at), el('b', verb + ' '))
+  if (target) {
+    const item = el(files.includes(target) ? 'button' : 'span', short(target, 90))
+    if (item.tagName === 'BUTTON') item.onclick = () => show(target)
+    li.append(item)
+  }
+  if (extra) li.append(' ' + extra)
+  return keep($('log'), li)
+}
+
+// ---------- bottom panes: activity, changes, page messages ----------
+
+function tab(name) {
+  for (const b of $('tabs').children) {
+    b.setAttribute('aria-selected', b.dataset.pane === name)
+    $(b.dataset.pane).hidden = b.dataset.pane !== name
+  }
+}
+$('tabs').onclick = e => e.target.dataset.pane && tab(e.target.dataset.pane)
+
+const whoOf = m => t(m.who === 'you' ? 'you' : m.path === lastTool.path && m.at - lastTool.at < 15_000 ? 'assistant' : 'external')
+
+// One entry of the changes pane: what was removed, what was added, and a way back.
+function addChange(m) {
+  const d = el('details'), sum = el('summary'), bar = el('p'), pre = el('pre')
+  sum.append(clock(m.at), el('b', whoOf(m) + ' '), el('span', m.path), ' · ' + (m.gone ? t('fileDeleted') : linesOf(m) || t('linesRemoved')))
+  for (const l of m.removed || []) pre.append(el('div', '− ' + l, 'del'))
+  for (const l of m.added || []) pre.append(el('div', '+ ' + l, 'add'))
+  if (!m.gone) bar.append(act(t('goToCode'), () => jump(m.path, m.from, Math.max(m.to, m.from + 1))))
+  if (m.canRevert) bar.append(act(t('undoChange'), () => revert(m)))
+  d.append(sum, bar, pre)
+  keep($('changes'), d, 100)
+  $('tabs').children[1].textContent = t('changesN', $('changes').children.length)
+}
+
+async function revert(m) {
+  if (!confirm(t('undoConfirm', m.path))) return
+  const r = await fetch('/api/revert?id=' + m.id, { method: 'PUT' })
+  if (!r.ok) now(t('undoFailed'))
+}
+
+// Console output and errors of the previewed page, sent by the probe the server adds to it.
+addEventListener('message', e => {
+  if (e.origin !== location.origin || e.source !== $('frame').contentWindow || !e.data || !LEVELS[e.data.sim]) return
+  const li = el('li', null, e.data.sim), text = (e.data.load ? t('loadFailed') + ' ' : '') + e.data.text, at = /\(([^()/:]+):(\d+)\)$/.exec(text)
+  li.append(clock(), el('b', LEVELS[e.data.sim] + ' '), el('span', text))
+  // "(script.js:12)": the file sits beside the page or is the page itself
+  const where = at && [pagePath.replace(/[^/]*$/, at[1]), pagePath].find(p => p.endsWith(at[1]) && files.includes(p))
+  if (where) li.append(' ', act(t('goToLine'), () => jump(where, at[2] - 1)))
+  keep($('console'), li)
+  const errors = $('console').querySelectorAll('.error').length, button = $('tabs').children[2]
+  button.textContent = t('pageMessagesN', $('console').children.length)
+  button.classList.toggle('alert', errors > 0)
+})
+
+// ---------- files ----------
+
+function paintTree() {
+  const tree = $('tree')
+  tree.textContent = ''
+  let shown = []
+  for (const f of files) {
+    const dirs = f.split('/'), name = dirs.pop()
+    dirs.forEach((d, i) => {
+      if (shown.slice(0, i + 1).join('/') === dirs.slice(0, i + 1).join('/')) return
+      const row = el('div', d + '/')
+      row.style.paddingLeft = 10 + i * 14 + 'px'
+      tree.append(row)
+    })
+    shown = dirs
+    const btn = el('button', name, (f === current ? 'current ' : '') + (f === hot ? 'hot' : ''))
+    if (ROLES[ext(f)]) btn.append(el('small', ROLES[ext(f)][0]))
+    btn.title = f
+    btn.style.paddingLeft = 10 + dirs.length * 14 + 'px'
+    btn.onclick = () => { show(f); if (isPage(f)) { pin(''); preview(previewUrl(f)) } } // choosing a page also shows it
+    tree.append(btn)
+  }
+}
+
+async function loadTree() {
+  files = await (await fetch('/api/tree')).json()
+  paintTree()
+}
+
+async function search() {
+  const q = $('q').value.trim()
+  $('hits').hidden = !q; $('tree').hidden = !!q
+  $('sideTitle').textContent = t(q ? 'results' : 'files')
+  if (!q) return
+  const hits = await (await fetch('/api/search?q=' + encodeURIComponent(q))).json()
+  $('hits').replaceChildren(...hits.map(h => {
+    const li = el('li'), b = el('button')
+    b.append(el('span', `${h.path}:${h.line + 1}`), el('code', h.text))
+    b.onclick = () => jump(h.path, h.line)
+    li.append(b)
+    return li
+  }))
+  if (!hits.length) $('hits').append(el('li', t('noResults')))
+  else if (hits.length === 200) $('hits').append(el('li', t('first200')))
+}
+$('q').oninput = () => { clearTimeout(findTimer); findTimer = setTimeout(search, 250) }
+$('find').onsubmit = e => { e.preventDefault(); search() }
+
+// ---------- editor ----------
+
+async function save() {
+  clearTimeout(saveTimer); saveTimer = 0
+  const text = cm.getValue()
+  if (current === null || text === saved) return
+  saved = text
+  const r = await fetch(fileUrl(current), { method: 'PUT', body: text })
+  $('state').textContent = t(r.ok ? 'saved' : 'saveFailed')
+}
+
+// Opens a file in the editor and highlights `range`. Returns false when the
+// content is what this page itself last saved (the echo of the user's own edit).
+async function show(path, range) {
+  if (path !== current && saveTimer) await save() // flush the edit in progress before leaving its file
+  const r = await fetch(fileUrl(path))
+  if (!r.ok) return false
+  const text = await r.text()
+  if (path === current && text === saved) return false
+  clearTimeout(saveTimer); saveTimer = 0 // an outside change to the open file wins over an unsaved keystroke
+  current = path; saved = text; linked = []
+  $('fname').textContent = path
+  $('state').textContent = ''
+  $('role').textContent = (ROLES[ext(path)] || [0, t('projectFile')])[1]
+  const mode = CodeMirror.findModeByFileName(path.split('/').pop())
+  cm.setOption('mode', mode ? mode.mime || mode.mimes[0] : null)
+  if (mode) CodeMirror.autoLoadMode(cm, mode.mode) // languages beyond html/css/js load on first use
+  cm.setValue(text)
+  lastLine = range && range.to > range.from ? range.from : null
+  if (lastLine !== null) {
+    for (let l = range.from; l < range.to; l++) cm.addLineClass(l, 'background', 'changed')
+    // The cursor goes to the change, so once the page reloads the changed part gets inspected.
+    jumping = true; cm.setCursor(lastLine, 0); jumping = false
+    cm.scrollIntoView({ line: lastLine, ch: 0 }, 100)
+  }
+  paintTree()
+  return true
+}
+
+// A hidden page has no layout, so the scroll above is lost: redo it when the page is shown again.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  cm.refresh()
+  if (lastLine !== null) cm.scrollIntoView({ line: lastLine, ch: 0 }, 100)
+})
+
+// An address typed by hand (a dev server, e.g. http://localhost:8765/admin/) survives reloads and
+// is not replaced by followed changes; choosing a page from the tree unpins it.
+let pinned = ''
+try { pinned = localStorage.getItem('sim.pin') || '' } catch {}
+function pin(u) {
+  pinned = /^https?:\/\//.test(u) ? u : ''
+  try { pinned ? localStorage.setItem('sim.pin', pinned) : localStorage.removeItem('sim.pin') } catch {}
+}
+
+function preview(url) {
+  if (url) $('url').value = url
+  clearTimeout(reloadTimer)
+  reloadTimer = setTimeout(() => {
+    if (!$('url').value) return
+    $('console').textContent = '' // messages belong to one load of the page
+    $('tabs').children[2].textContent = t('pageMessages')
+    $('tabs').children[2].classList.remove('alert')
+    $('frame').src = $('url').value
+  }, 150)
+}
+
+async function onChange(m, live = true) {
+  addChange(m)
+  const lines = !m.gone && linesOf(m) ? `(${linesOf(m)})` : ''
+  log(t(m.gone ? 'deleted' : m.who === 'you' ? 'youEdited' : 'changed'), m.path, lines, m.at)
+  if (!live) return
+  clearTimeout(treeTimer); treeTimer = setTimeout(loadTree, 200)
+  if (m.gone) return
+  const follow = $('follow').checked
+  if (m.path === current || follow) await show(m.path, m)
+  preview(follow && !pinned && isPage(m.path) ? previewUrl(m.path) : null)
+}
+
+const toolName = t => t.replace(/^mcp__/, '').replace(/claude_?/gi, '').replace(/__/g, ' · ')
+
+function onHook(m, live = true) {
+  if (m.say) {
+    const li = log(t('reason'), null, null, m.at)
+    li.className = 'say'
+    li.append(short(m.say, 300))
+    // Shown in the chat too while a message from here is handled: the answer comes only at
+    // the end, and this is what the assistant says on the way.
+    if (live && working) { const note = el('li', null, 'assistant'); note.append(el('small', t('whileWorking')), el('div', short(m.say, 300))); $('chat').insertBefore(note, working) }
+  }
+  if (m.event === 'UserPromptSubmit') { log(t('youAsked'), m.detail, null, m.at); if (live) now(t('workingOnIt'), true); return }
+  if (m.event === 'Stop') { hot = null; paintTree(); if (live) now(t('turnEnded')); return }
+  if (m.event === 'PostToolUse') { hot = null; return paintTree() }
+  if (m.event !== 'PreToolUse') return
+  const verb = VERBS[m.tool] || t('uses'), target = m.path || m.detail || toolName(m.tool)
+  log(verb, target, null, m.at)
+  if (m.path) lastTool = { path: m.path, at: m.at }
+  if (!live) return
+  if (working) setWorking(t('doing', verb, short(target, 60)) + '…')
+  now(t('doing', verb, short(target, 80)), true)
+  hot = m.path
+  paintTree()
+}
+
+// ---------- pointing: what the user looks at goes with their next request ----------
+
+const sendFocus = () => fetch('/api/focus', { method: 'PUT', body: JSON.stringify(pointed) })
+
+function point(f) {
+  pointed = $('pointing').checked ? f : null
+  clearTimeout(focusTimer)
+  focusTimer = setTimeout(sendFocus, 300)
+  if (!pointed) $('pointerText').textContent = t('nothing')
+  else if (f.note) $('pointerText').textContent = `«${short(f.note, 70)}»`
+  else $('pointerText').textContent = `${f.path}:${f.line + 1}` + (f.tag ? ` · <${f.tag}>` : '') + (f.text ? ` «${short(f.text, 40)}»` : '') + (f.selection ? ' · ' + t('selectedLines', f.selection.split('\n').length) : '')
+  $('pointer').hidden = false
+}
+$('pointing').onchange = () => point(current === null ? null : { path: current, line: cm.getCursor().line })
+
+// Right-click on anything in the simulator points at it, ready for a question in the chat.
+const PANELS = { tree: 'files', hits: 'search results', log: 'activity', changes: 'changes', console: 'page messages', explain: 'inspector', chat: 'chat' }
+document.addEventListener('contextmenu', e => {
+  if (e.target.closest('.CodeMirror, input, textarea')) return // where text is edited, keep the browser's copy and paste menu
+  const pane = e.target.closest(Object.keys(PANELS).map(id => '#' + id).join(','))
+  const item = e.target.closest('li, details, button, p') || e.target
+  if (!pane || !item.innerText.trim()) return
+  e.preventDefault()
+  $('pointing').checked = true
+  point({ path: current || '', line: cm.getCursor().line, panel: PANELS[pane.id], note: short(item.innerText.trim(), 400) })
+  $('msg').focus()
+})
+
+// ---------- chat with the session ----------
+
+const QUESTIONS = L.questions || EN.questions
+
+// The little Markdown an answer uses, on text that is escaped first.
+function md(text) {
+  return text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, (_, code) => `<pre>${code}</pre>`)
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+    .replace(/^#+ (.+)$/gm, '<b>$1</b>')
+}
+
+// The line at the end of the chat that says what is happening to the user's message.
+function setWorking(text) {
+  if (!text) { if (working) working.remove(); working = null; return }
+  if (!working) { working = el('li', null, 'working'); workStart = Date.now() }
+  workText = text
+  tick()
+  $('chat').append(working)
+  $('chat').scrollTop = $('chat').scrollHeight
+}
+function tick() { if (working) working.textContent = `${workText} · ${Math.round((Date.now() - workStart) / 1000)} ${t('seconds')}` }
+setInterval(tick, 1000) // the wait, counted
+
+function addChat(m) {
+  const fresh = Date.now() - m.at < 60_000
+  if (m.role === 'assistant') setWorking(null)
+  else if (m.via === 'sim' && fresh) setWorking(t('onWay'))
+  else if (m.via === 'quick' && fresh) setWorking(t('quickWriting'))
+  if (m.role === 'assistant' && m.via === 'quick' && quickLi) { quickLi.remove(); quickLi = null } // the finished answer replaces the one being written
+  const li = el('li', null, m.role), body = el('div')
+  const from = t(m.role === 'assistant' ? (m.via === 'quick' ? 'quickHelper' : 'assistant') : m.via === 'quick' ? 'youQuick' : m.via === 'sim' ? 'youSim' : 'youSession')
+  li.append(el('small', `${from} · ${clock(m.at).textContent}`), body)
+  // A message the server itself writes arrives as a code, to be said in the page's language;
+  // its text is then the command to run, or the part of an answer that did arrive.
+  if (m.code) body.innerHTML = md(m.code === 'login' ? `${t('srv_login')}\n\`\`\`\n${m.text}\n\`\`\`` : m.text ? `${m.text}\n\n(${t('srv_' + m.code)})` : t('srv_' + m.code))
+  else if (m.role === 'assistant') body.innerHTML = md(m.text)
+  else body.textContent = m.text
+  $('chat').append(li)
+  if (working) $('chat').append(working) // stays last
+  while ($('chat').children.length > 100) $('chat').firstChild.remove()
+  $('chat').scrollTop = $('chat').scrollHeight
+}
+
+// The line above the chat: who answers in the chosen mode, and what state that is in.
+function paintStatus() {
+  const m = link, quick = mode === 'quick'
+  $('listenRow').hidden = quick
+  $('link').className = (quick ? helper.available && helper.loggedIn !== false : m.waiting) ? 'on' : ''
+  $('link').textContent = t(quick
+    ? (!helper.available ? 'stNoProgram' : helper.loggedIn === false ? 'stNeedLogin' : 'stQuick')
+    : m.waiting ? 'stWaiting' : m.queued ? 'stQueued' : m.listening ? 'stListening' : 'stIdle')
+}
+
+function setLink(m) {
+  if (working && mode === 'session' && !m.queued && !m.waiting) setWorking(t('received'))
+  link = m
+  $('listen').checked = m.listening
+  paintStatus()
+}
+
+function setMode(next) {
+  mode = next
+  for (const b of $('mode').children) b.setAttribute('aria-pressed', b.dataset.mode === mode)
+  if (mode === 'quick') fetch('/api/warm', { method: 'PUT' }) // the helper starts now, so the first question does not wait for it
+  paintStatus()
+}
+$('mode').onclick = e => { if (e.target.dataset.mode) { modeChosen = true; setMode(e.target.dataset.mode) } }
+
+// What the server knows about the quick helper. Once it is signed in, the chat opens in
+// quick mode, unless the user has already picked a mode themselves.
+function setHelper(h) {
+  helper = h
+  if (h.loggedIn && !modeChosen && mode !== 'quick') setMode('quick')
+  else paintStatus()
+}
+
+// The quick helper's answer while it is being written.
+function writing(text) {
+  setWorking(null)
+  if (!quickLi) { quickLi = el('li', null, 'assistant'); quickLi.append(el('small', t('writingNow')), el('div')); $('chat').append(quickLi) }
+  quickLi.lastChild.innerHTML = md(text)
+  $('chat').scrollTop = $('chat').scrollHeight
+}
+
+async function sendChat(text) {
+  if (!text.trim()) return
+  clearTimeout(focusTimer)
+  await sendFocus() // the place pointed at travels with the message
+  const r = await fetch(mode === 'quick' ? '/api/ask' : '/api/chat', { method: 'PUT', body: text })
+  if (r.ok) $('msg').value = ''
+  else now(t(r.status === 409 ? 'stillAnswering' : 'sendFailed'))
+}
+$('say').onsubmit = e => { e.preventDefault(); sendChat($('msg').value) }
+$('msg').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat($('msg').value) } }
+$('listen').onchange = () => fetch('/api/listening', { method: 'PUT', body: String($('listen').checked) })
+for (const q of QUESTIONS) $('quick').append(act(q, () => sendChat(q)))
+
+// ---------- linking the page to its code ----------
+
+// Every opening tag of an HTML source, in order: [{ name, pos }]. Comments and the
+// insides of <script>/<style> are skipped, so the Nth <h2> here is the Nth h2 in the page.
+function scanTags(src) {
+  const out = [], re = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)/gi
+  for (let m; (m = re.exec(src));) if (m[1] || m[2]) out.push({ name: (m[1] || m[2]).toLowerCase(), pos: m.index })
+  return out
+}
+
+function mark(kind, els) {
+  if (!doc) return
+  for (const e of doc.querySelectorAll(`[data-sim-${kind}]`)) e.removeAttribute('data-sim-' + kind)
+  for (const e of els) e.setAttribute('data-sim-' + kind, '')
+}
+
+// Shows `from`..`to` of a file in the editor with the blue link highlight.
+async function jump(path, from, to = from + 1) {
+  if (path !== current) await show(path)
+  for (const h of linked) cm.removeLineClass(h, 'background', 'linked')
+  linked = []
+  for (let l = from; l < Math.min(to, cm.lineCount()); l++) linked.push(cm.addLineClass(l, 'background', 'linked'))
+  jumping = true; cm.setCursor(from, 0); jumping = false
+  cm.scrollIntoView({ line: (lastLine = from), ch: 0 }, 100)
+}
+
+function go(text, path, line, to) {
+  const b = el('button', text, 'go')
+  b.onclick = () => jump(path, line, to)
+  return b
+}
+
+// The file a stylesheet of the previewed page comes from, or null when it is not a project file.
+function sheetPath(sheet) {
+  if (!sheet.href) return pagePath
+  const u = new URL(sheet.href)
+  return u.origin === location.origin && u.pathname.startsWith('/preview/') ? decodeURIComponent(u.pathname.slice(9)) : null
+}
+
+function matchedRules(target) {
+  const out = []
+  const walk = (rules, sheet) => {
+    for (const r of rules) {
+      if (!r.selectorText) { if (r.cssRules) walk(r.cssRules, sheet); continue } // @media and the like
+      try { if (target.matches(r.selectorText)) out.push({ rule: r, sheet }) } catch {}
+    }
+  }
+  for (const s of doc.styleSheets) if (s.ownerNode !== simStyle) try { walk(s.cssRules, s) } catch {} // other-origin sheets cannot be read
+  return out.reverse() // later rules are usually the specific ones: show them before the page-wide ones
+}
+
+// Where a rule sits in its CSS source and the declarations written under it.
+function findRule(src, selector) {
+  const lines = src.split('\n'), first = selector.split(',')[0].trim()
+  const at = lines.findIndex(l => { const t = l.trim(), rest = t.slice(first.length); return t.startsWith(first) && (rest === '' || /^[\s,{]/.test(rest)) })
+  const decls = []
+  for (let i = at; i >= 0 && i < lines.length; i++) {
+    const d = !/[{,]\s*$/.test(lines[i]) && DECL.exec(lines[i])
+    if (d) decls.push({ prop: d[1], value: d[2], line: i })
+    if (lines[i].includes('}')) break
+  }
+  return { at, decls }
+}
+
+const meaning = prop => PROPS[prop] || (prop.startsWith('--') ? t('cssVar') : prop)
+
+function declItem(d, path) {
+  const li = el('li')
+  li.append(go(meaning(d.prop), path, d.line), ' ', el('code', `${d.prop}: ${d.value}`))
+  if (/^(#|rgb|hsl)/.test(d.value)) { const s = el('span', null, 'swatch'); s.style.background = d.value; li.append(s) }
+  return li
+}
+
+// A short name for an element: its tag with its id or first class.
+const label = n => n.localName + (n.id ? '#' + n.id : n.classList.length ? '.' + n.classList[0] : '')
+
+// A CSS path precise enough to find the element again, at most four levels up.
+function cssPath(n) {
+  const parts = []
+  for (; n && n.localName !== 'html' && parts.length < 4; n = n.parentElement) {
+    if (n.id) { parts.unshift(`${n.localName}#${n.id}`); break }
+    const twins = n.parentElement ? [...n.parentElement.children].filter(c => c.localName === n.localName) : []
+    parts.unshift(n.localName + [...n.classList].slice(0, 2).map(c => '.' + c).join('') + (twins.length > 1 ? `:nth-of-type(${twins.indexOf(n) + 1})` : ''))
+  }
+  return parts.join(' > ')
+}
+
+// The line after an element's last source line. Its HTML as the page holds it may be longer
+// than its source (scripts fill it), so the next part of the page bounds it.
+function extent(at, line) {
+  let n = at
+  while (n && !n.nextElementSibling) n = n.parentElement
+  const next = n && n.nextElementSibling, after = next && (next.matches('[data-sim-line]') ? next : next.querySelector('[data-sim-line]'))
+  const byHtml = line + at.outerHTML.split('\n').length
+  return Math.max(line + 1, after ? Math.min(byHtml, +after.dataset.simLine) : byHtml)
+}
+
+// Where an element's text is written when it is not in its own source lines: scripts and
+// data files often hold it. Returns the first places in the project that contain it.
+async function textSource(text, line, to) {
+  const probe = text.slice(0, 30)
+  if (probe.length < 4) return []
+  const own = line === null ? '' : pageSource.split('\n').slice(line, to).join(' ').replace(/\s+/g, ' ')
+  if (own.includes(probe)) return []
+  const find = async q => (await (await fetch('/api/search?q=' + encodeURIComponent(q))).json()).slice(0, 3)
+  let hits = await find(probe)
+  // Text glued together by a script ("Order: " + name) exists nowhere whole: its first
+  // word is the next best lead, marked as a guess.
+  const word = probe.split(' ')[0]
+  if (!hits.length && word.length >= 4 && word !== probe && !own.includes(word)) { hits = await find(word); hits.guess = true }
+  return hits
+}
+
+// Fills the inspector for one element of the page. `at` is the element whose tag is in the
+// source (the element itself, or the one a script built it inside), on lines `line`..`to`.
+async function explainElement(target, at, line, to, textAt) {
+  const name = target.localName, parts = [], sources = {}
+  const what = el('p', TAGS[name] || t('pagePart'))
+  what.append(t('writtenAs'), el('code', `<${name}>`))
+  // The chain of parts this one sits in: a click on any of them selects that wider part.
+  const trail = el('p', null, 'trail'), chain = []
+  for (let n = target; n && n.localName !== 'html'; n = n.parentElement) chain.unshift(n)
+  chain.forEach((n, i) => {
+    if (i) trail.append(' › ')
+    if (n === target) return trail.append(el('code', label(n)))
+    const b = el('button', label(n), 'go')
+    b.onclick = () => select(n)
+    trail.append(b)
+  })
+  parts.push(el('h3', t('whatIsIt')), what, el('h3', t('insideWhat')), trail, el('h3', t('whereWritten')))
+  if (line === null) parts.push(el('p', t('notFound')))
+  else {
+    const where = el('p')
+    if (at !== target) where.append(t('builtByScript'), go(`${pagePath} · ${t('line', line + 1)}`, pagePath, line, to), '.')
+    else where.append(go(`${pagePath} · ${linesOf({ from: line, to })}`, pagePath, line, to),
+      target.childElementCount ? t('hasChildren') : textAt.length ? '' : t('editHint'))
+    parts.push(where)
+  }
+  if (textAt.length) {
+    const from = el('p', t(textAt.guess ? 'textGuess' : 'textElsewhere'))
+    textAt.forEach((h, i) => from.append(i ? t('listSep') : '', go(`${h.path} · ${t('line', h.line + 1)}`, h.path, h.line)))
+    parts.push(from)
+  }
+  parts.push(el('h3', t('whatShapes')))
+  const rules = matchedRules(target)
+  if (!rules.length) parts.push(el('p', t('noRule')))
+  for (const { rule, sheet } of rules) {
+    const path = sheetPath(sheet), { at, decls } = findRule(path === null ? '' : sources[path] ??= await fetchText(path), rule.selectorText)
+    const head = el('p')
+    if (at < 0) head.append(t('rule'), el('code', rule.selectorText))
+    else head.append(t('rule'), go(rule.selectorText, path, at, at + decls.length + 2), t('ruleAt', path, at + 1))
+    const list = el('ul')
+    for (const d of decls) list.append(declItem(d, path))
+    parts.push(head, list)
+  }
+  if (target.parentElement) parts.push(el('p', t('inherited')))
+  $('explain').replaceChildren(...parts)
+}
+
+// An element was chosen, by a click on the page or by the cursor reaching its tag in the code.
+async function select(target, fromCode) {
+  mark('pick', [target])
+  // The server wrote each tag's line on it, so a part added by a script has none: its
+  // place is the nearest part around it that the source does contain.
+  const at = target.closest('[data-sim-line]'), line = at ? +at.dataset.simLine : null, to = at ? extent(at, line) : null
+  if (fromCode) target.scrollIntoView({ block: 'nearest' })
+  else if (line !== null) await jump(pagePath, line, to)
+  const text = target.childElementCount ? '' : target.textContent.trim().replace(/\s+/g, ' ')
+  const textAt = await textSource(text, line, to)
+  if (line !== null) point({ path: pagePath, line, to, tag: target.localName, selector: cssPath(target), made: at !== target || undefined, text: text.slice(0, 80),
+    code: pageSource.split('\n').slice(line, Math.min(to, line + 40)).join('\n'), textAt: textAt[0] && `${textAt[0].path}:${textAt[0].line + 1}${textAt.guess ? ' (a guess: only its first word matches)' : ''}` })
+  await explainElement(target, at, line, to, textAt)
+}
+
+// The reverse link: what on the page does the cursor's line in the code produce?
+function linkFromCursor() {
+  if (!doc || current === null) return
+  const src = cm.getValue(), cur = cm.getCursor(), text = cm.getLine(cur.line)
+  if (current === pagePath) {
+    const end = cm.indexFromPos({ line: cur.line, ch: text.length }), tags = scanTags(src)
+    let i = -1
+    while (i + 1 < tags.length && tags[i + 1].pos <= end) i++
+    if (i < 0) return
+    // The part of the page whose tag is this one: same line, and the same place among
+    // that line's tags of its kind.
+    const at = lineOf(src, tags[i].pos), same = t => t.name === tags[i].name && lineOf(src, t.pos) === at
+    const target = [...doc.querySelectorAll(`[data-sim-line="${at}"]`)].filter(e => e.localName === tags[i].name)[tags.slice(0, i).filter(same).length]
+    if (target) select(target, true)
+  } else if (ext(current) === 'css') {
+    const off = cm.indexFromPos(cur), nextOpen = src.indexOf('{', off), nextClose = src.indexOf('}', off)
+    // Either the cursor is in a selector (a "{" comes before the next "}") or inside a rule's block.
+    const open = nextOpen !== -1 && (nextClose === -1 || nextOpen < nextClose) ? nextOpen : src.lastIndexOf('{', off - 1)
+    if (open < 0) return
+    const start = Math.max(src.lastIndexOf('{', open - 1), src.lastIndexOf('}', open - 1), src.lastIndexOf(';', open - 1)) + 1
+    const selector = src.slice(start, open).replace(/\/\*[\s\S]*?\*\//g, '').trim()
+    if (!selector || selector.startsWith('@')) return
+    let targets = []
+    try { targets = [...doc.querySelectorAll(selector)] } catch {}
+    mark('pick', targets)
+    if (targets[0]) targets[0].scrollIntoView({ block: 'nearest' })
+    const rule = el('p')
+    rule.append(t('rule'), el('code', selector), targets.length ? t('ruleShapes', targets.length) : t('ruleNone'))
+    const parts = [el('h3', t('whatRuleDoes')), rule]
+    const d = !/[{,]\s*$/.test(text) && DECL.exec(text)
+    if (d) {
+      const lineP = el('p', meaning(d[1]) + ' ')
+      lineP.append(el('code', `${d[1]}: ${d[2]}`), t('tryValue'))
+      parts.push(el('h3', t('whatLineDoes')), lineP)
+    }
+    $('explain').replaceChildren(...parts)
+  }
+}
+
+// Runs each time the preview loads a page: wires the clicks and re-links the cursor.
+$('frame').addEventListener('load', async () => {
+  doc = null
+  try { const d = $('frame').contentDocument; if (d && d.location.pathname.startsWith('/preview/')) doc = d } catch {} // another origin
+  if (!doc) return
+  pagePath = decodeURIComponent(doc.location.pathname.slice(9)).replace(/(^|\/)$/, '$1index.html')
+  pageSource = await fetchText(pagePath)
+  simStyle = doc.createElement('style')
+  simStyle.textContent = '[data-sim-hover]{outline:2px dashed #2563eb!important;outline-offset:2px;cursor:help!important}[data-sim-pick]{outline:3px solid #2563eb!important;outline-offset:2px}'
+  doc.documentElement.append(simStyle) // after <body>, so it does not shift the order of the page's own tags
+  const on = () => $('inspect').checked
+  doc.addEventListener('mouseover', e => on() && mark('hover', [e.target]))
+  doc.addEventListener('mouseout', () => mark('hover', []))
+  doc.addEventListener('click', e => { if (on()) { e.preventDefault(); e.stopPropagation(); select(e.target) } }, true)
+  doc.addEventListener('contextmenu', e => { e.preventDefault(); $('pointing').checked = true; select(e.target); $('msg').focus() })
+  linkFromCursor()
+})
+
+cm.on('change', (_, c) => {
+  if (c.origin === 'setValue') return
+  $('state').textContent = t('unsaved')
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(save, 400)
+})
+cm.on('cursorActivity', () => {
+  if (jumping) return
+  clearTimeout(cursorTimer)
+  cursorTimer = setTimeout(() => {
+    linkFromCursor()
+    // Selected code, or a place no page element stands for, is itself what the user points at.
+    if (current === null || !(cm.somethingSelected() || current !== pagePath || !doc)) return
+    const line = cm.getCursor('from').line, selection = cm.getSelection().slice(0, 1500) || undefined
+    // With nothing selected, the lines around the cursor stand for "this".
+    point({ path: current, line, selection, code: selection ? undefined : cm.getRange({ line: Math.max(0, line - 3), ch: 0 }, { line: line + 5, ch: 0 }) })
+  }, 150)
+})
+$('nav').onsubmit = e => { e.preventDefault(); pin($('url').value); preview() }
+for (const b of document.querySelectorAll('[data-w]')) b.onclick = () => {
+  $('frame').style.maxWidth = b.dataset.w ? b.dataset.w + 'px' : ''
+  for (const o of document.querySelectorAll('[data-w]')) o.setAttribute('aria-pressed', o === b)
+}
+
+const events = new EventSource('/events')
+events.onerror = () => now(t('disconnected'))
+events.onmessage = async e => {
+  const m = JSON.parse(e.data)
+  if (m.type === 'hook') return onHook(m)
+  if (m.type === 'change') return onChange(m)
+  if (m.type === 'chat') return addChat(m)
+  if (m.type === 'link') return setLink(m)
+  if (m.type === 'quick') return writing(m.text)
+  if (m.type === 'quickState') return setHelper(m)
+  // hello: first connection or a reconnect
+  document.title = t('brand') + ' · ' + m.root.split(/[\\/]/).pop()
+  if (!m.link || !m.quick) return now(t('oldServer'))
+  setLink(m.link)
+  setHelper(m.quick)
+  await loadTree()
+  if (current !== null) return now(t('reconnected'))
+  m.chat.forEach(addChat)
+  for (const old of m.recent) old.type === 'hook' ? onHook(old, false) : onChange(old, false) // what happened before this page opened
+  // Start on the page worked on most recently, else the project's first page.
+  const worked = m.recent.map(r => r.path).reverse().find(p => p && isPage(p) && files.includes(p))
+  const first = worked || files.find(f => f === 'index.html') || files.find(isPage) || files[0]
+  if (first) await show(first)
+  if (pinned) preview(pinned)
+  else if (first && isPage(first)) preview(previewUrl(first))
+}
+</script>
+</body>
+</html>

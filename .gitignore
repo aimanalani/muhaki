@@ -1,0 +1,7 @@
+# per-machine session settings: they hold absolute paths of this computer
+.claude/
+node_modules/
+# session state written by other Claude Code plugins
+.omc/
+# a private example page, not part of the project
+ebad-alrahman/

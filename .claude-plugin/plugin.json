@@ -1,0 +1,9 @@
+{
+  "name": "muhaki",
+  "version": "0.1.0",
+  "description": "A live page beside your Claude Code session: the files, the changed code, the running result, and a plain explanation of every step. Edit by hand, point at anything and ask about it.",
+  "author": { "name": "Muhaki contributors" },
+  "license": "MIT",
+  "keywords": ["live-preview", "learning", "inspector", "hooks", "beginner"],
+  "network": { "hosts": ["127.0.0.1"] }
+}

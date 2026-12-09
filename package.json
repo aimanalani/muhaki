@@ -1,0 +1,14 @@
+{
+  "name": "muhaki",
+  "version": "0.1.0",
+  "description": "A live page beside your Claude Code session: files, changed code, the running result, and a plain explanation of every step.",
+  "license": "MIT",
+  "bin": { "muhaki": "enable.js" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "files": ["server.js", "hook.js", "enable.js", "ui.html", "lang", "hooks", "skills", ".claude-plugin"],
+  "keywords": ["claude-code", "live-preview", "learning", "inspector", "hooks"]
+}
