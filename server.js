@@ -2,14 +2,28 @@
 // and serves the live UI. No dependencies. Usage: node server.js [project-dir]
 const http = require('http'), fs = require('fs'), path = require('path')
 
-const ROOT = path.resolve(process.argv[2] || process.cwd())
-const PORT = +process.env.PORT || 4321
+// A path as the disk names it: links followed and, on Windows and macOS, its true letter
+// case. Every path that is compared goes through here, so two spellings of one place are
+// equal. A path that does not exist yet takes the real path of its folder.
+function real(p) {
+  try { return fs.realpathSync.native(p) } catch { const up = path.dirname(p); return up === p ? p : path.join(real(up), path.basename(p)) }
+}
+
+const ROOT = real(path.resolve(process.argv[2] || process.cwd()))
+const PORT = +process.env.SIM_PORT || 4321 // not PORT: many shells and dev servers set that one for themselves
 const LANG = path.join(__dirname, 'lang')
 const MAX = 300_000 // bytes; larger files are listed but not snapshotted, diffed or searched
-const HIDDEN = /(^|[\\/])(node_modules|\.git|\.claude|\.next)([\\/]|$)/
+// Never read or written through this server: a write into .git or .claude runs commands on
+// this machine, and .env files hold secrets.
+const HIDDEN = /(^|[\\/])(node_modules|\.git|\.claude|\.next|\.env(\.[^\\/]*)?)([\\/]|$)/i
+// Dependency folders: the preview may load from them, but they are not listed, snapshotted
+// or watched. One of them alone would fill the file list.
+const BULKY = /(^|[\\/])(\.venv|venv|vendor|__pycache__|target)([\\/]|$)/i
+const MAX_FILES = 3000
 // Watching its own folder, the simulator also hides its own files: previewing ui.html would nest it in itself.
-const OWN = ROOT === __dirname ? /^(server\.js|hook\.js|enable\.js|test\.js|ui\.html)$/ : /$^/
+const OWN = ROOT === real(__dirname) ?/^(server\.js|hook\.js|enable\.js|test\.js|ui\.html)$/ : /$^/
 const SKIP = { test: rel => HIDDEN.test(rel) || OWN.test(rel) }
+const UNLISTED = { test: rel => SKIP.test(rel) || BULKY.test(rel) }
 const TYPES = { html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', ico: 'image/x-icon', woff2: 'font/woff2', txt: 'text/plain', md: 'text/plain' }
 
 // Runs first in every previewed page: sends its console output and errors to the simulator
@@ -24,10 +38,11 @@ document.currentScript.remove()})()</script>`.replace(/\n/g, '')
 
 // Writes on every tag of an HTML source the line it sits on (data-sim-line), so the page
 // can say where each of its parts is written even after scripts add or move parts.
-// Comments and the insides of script, style, textarea and title are left alone.
+// Comments and the insides of script, style, textarea and title are left alone. A tag is
+// taken whole, with its quoted values, so a "<b>" written inside an attribute is not one.
 function annotate(html) {
   let line = 0, seen = 0
-  return html.replace(/<!--[\s\S]*?-->|<(script|style|textarea|title)\b[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w:-]*)/gi, (found, raw, tag, at) => {
+  return html.replace(/<!--[\s\S]*?-->|<(script|style|textarea|title)\b[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w:-]*)(?:"[^"]*"|'[^']*'|[^>"'])*/gi, (found, raw, tag, at) => {
     for (; seen < at; seen++) if (html.charCodeAt(seen) === 10) line++
     const name = raw || tag
     return name ? `<${name} data-sim-line="${line}"${found.slice(name.length + 1)}` : found
@@ -69,8 +84,10 @@ function release() {
 }
 
 // Absolute path for a project-relative one, or null when it escapes the project or is hidden.
+// The real path is what is judged: ".GIT" on a disk that ignores case, or a link that leads
+// out of the project, is refused like the place it leads to.
 function inside(rel) {
-  const abs = path.resolve(ROOT, rel)
+  const abs = real(path.resolve(ROOT, rel))
   return (abs === ROOT || abs.startsWith(ROOT + path.sep)) && !SKIP.test(path.relative(ROOT, abs)) ? abs : null
 }
 
@@ -79,14 +96,16 @@ function inside(rel) {
 // would belong to every project under it.
 function sameProject(cwd) {
   if (!cwd) return true
-  const rel = path.relative(ROOT, path.resolve(cwd))
+  const rel = path.relative(ROOT, real(path.resolve(cwd)))
   return !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
 function walk(dir = '', out = []) {
-  for (const d of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+  let entries = []
+  try { entries = fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }) } catch {} // a folder that cannot be read is left out
+  for (const d of entries) {
     const rel = dir ? dir + '/' + d.name : d.name
-    if (SKIP.test(rel) || out.length >= 3000) continue
+    if (UNLISTED.test(rel) || out.length >= MAX_FILES) continue
     if (d.isDirectory()) walk(rel, out)
     else if (d.isFile()) out.push(rel)
   }
@@ -128,7 +147,7 @@ function onChange(file) {
 function hookEvent(h) {
   const i = h.tool_input || {}
   const abs = i.file_path || i.notebook_path || i.path
-  const rel = abs && path.relative(ROOT, path.resolve(h.cwd || ROOT, abs))
+  const rel = abs && path.relative(ROOT, real(path.resolve(h.cwd || ROOT, abs)))
   return {
     type: 'hook', event: h.hook_event_name, tool: h.tool_name,
     path: rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel.split(path.sep).join('/') : abs,
@@ -312,6 +331,11 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://x'), p = decodeURIComponent(url.pathname), put = req.method === 'PUT'
 
   if (p === '/') return file(res, path.join(__dirname, 'ui.html'))
+  // The editor's own files (CodeMirror), kept in vendor/ so the page loads nothing from the internet.
+  if (p.startsWith('/vendor/')) {
+    const abs = path.resolve(__dirname, p.slice(1))
+    return file(res, abs.startsWith(path.join(__dirname, 'vendor') + path.sep) ? abs : null)
+  }
   // The page's languages: one file each in lang/, so adding a language is adding a file.
   if (p === '/api/langs') return json(res, fs.readdirSync(LANG).filter(f => f.endsWith('.json')).map(f => ({ code: f.slice(0, -5), name: JSON.parse(fs.readFileSync(path.join(LANG, f), 'utf8')).name })))
   if (/^\/lang\/[\w-]+\.json$/.test(p)) return file(res, path.join(LANG, p.slice(6)))
@@ -321,7 +345,9 @@ async function handle(req, res) {
     clients.add(res)
     return req.on('close', () => clients.delete(res))
   }
-  if (p === '/hook' && req.method === 'POST') {
+  // The header keeps web pages out, as for /api/listen below: without it any site open in
+  // the browser could write lines into the chat in the assistant's name.
+  if (p === '/hook' && req.method === 'POST' && req.headers['x-sim'] === 'hook') {
     const h = JSON.parse(await body(req))
     if (!sameProject(h.cwd)) return end(res, 204) // a session working on another project
     // The chat panel mirrors the session: what the user asked there and each final answer.
@@ -372,7 +398,7 @@ async function handle(req, res) {
     return broadcast(linkState())
   }
   if (p === '/api/root') return end(res, 200, ROOT)
-  if (p === '/api/tree') return json(res, walk())
+  if (p === '/api/tree') return json(res, { files: walk(), max: MAX_FILES })
   if (p === '/api/search') return json(res, search((url.searchParams.get('q') || '').toLowerCase()))
   if (p === '/api/focus') {
     if (!put) return end(res, 200, focusText())
@@ -383,7 +409,7 @@ async function handle(req, res) {
   if (p === '/api/revert' && put) {
     const h = history.get(+url.searchParams.get('id')), abs = h && inside(h.path)
     if (!abs) return end(res, 404, 'not found')
-    fromUser.add(h.path)
+    if (h.before !== snap.get(h.path)) fromUser.add(h.path) // as in /api/file below
     fs.mkdirSync(path.dirname(abs), { recursive: true })
     fs.writeFileSync(abs, h.before)
     return end(res, 204)
@@ -394,8 +420,11 @@ async function handle(req, res) {
     if (!put) return file(res, abs, 'text/plain; charset=utf-8')
     // shortcut: the previewed page shares this origin, so its scripts could also PUT here;
     // serve the preview from a second port if untrusted projects are ever previewed.
-    fromUser.add(path.relative(ROOT, abs).split(path.sep).join('/'))
-    fs.writeFileSync(abs, await body(req))
+    // The mark names the user as the author of the change event this write causes. A write
+    // that changes nothing causes none, and its mark would land on the assistant's next change.
+    const own = path.relative(ROOT, abs).split(path.sep).join('/'), text = await body(req)
+    if (String(text) !== snap.get(own)) fromUser.add(own)
+    fs.writeFileSync(abs, text)
     return end(res, 204)
   }
   if (p.startsWith('/preview/')) {
@@ -413,7 +442,7 @@ for (const rel of walk()) snap.set(rel, read(path.join(ROOT, rel)))
 
 const timers = new Map()
 fs.watch(ROOT, { recursive: true }, (_, f) => {
-  if (!f || SKIP.test(f)) return
+  if (!f || UNLISTED.test(f)) return
   clearTimeout(timers.get(f)) // editors and Windows fire several events per save
   timers.set(f, setTimeout(() => { timers.delete(f); onChange(f) }, 80))
 })

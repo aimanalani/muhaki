@@ -5,7 +5,7 @@
 //   node enable.js off      removes those hooks and stops the server it started
 const fs = require('fs'), os = require('os'), path = require('path'), { spawn } = require('child_process')
 
-const PORT = +process.env.PORT || 4321
+const PORT = +process.env.SIM_PORT || 4321
 const project = process.cwd()
 const settingsFile = path.join(project, '.claude', 'settings.local.json')
 const pidFile = path.join(os.tmpdir(), `claude-simulator-${PORT}.pid`)
@@ -31,13 +31,22 @@ function setHooks(on) {
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2) + '\n')
 }
 
-// The folder a running simulator watches, or null when none answers on the port.
+// The folder a running simulator watches; '' when another program answers on the port
+// (a simulator answers with a folder's full path); null when nothing answers.
 const watched = () =>
-  fetch(`http://127.0.0.1:${PORT}/api/root`, { signal: AbortSignal.timeout(1000) }).then(r => r.text(), () => null)
+  fetch(`http://127.0.0.1:${PORT}/api/root`, { signal: AbortSignal.timeout(1000) })
+    .then(async r => { const text = await r.text(); return r.ok && path.isAbsolute(text) ? text : '' }, () => null)
+
+const fail = what => {
+  console.log(`${what} Set SIM_PORT to a free port and run this again.`)
+  process.exitCode = 1
+}
 
 async function main() {
   const off = process.argv[2] === 'off', root = await watched()
-  const mine = root !== null && path.relative(root, project) === ''
+  // the server names its folder as the disk does (links followed, true letter case)
+  const mine = !!root && path.relative(root, fs.realpathSync.native(project)) === ''
+  if (root === '' && !off) return fail(`Port ${PORT} is in use by another program.`)
   if (off) {
     setHooks(false)
     if (mine && fs.existsSync(pidFile)) {
@@ -46,7 +55,7 @@ async function main() {
     } else if (mine) console.log('The server was started by hand: stop it with Ctrl+C in its terminal.')
     return console.log(`Simulator off for ${project}`)
   }
-  if (root !== null && !mine) {
+  if (root && !mine) {
     console.log(`The simulator is already running for another project:\n  ${root}\nTurn it off there first (node enable.js off), then run this again.`)
     return (process.exitCode = 1)
   }
@@ -55,6 +64,18 @@ async function main() {
     const child = spawn(process.execPath, [path.join(__dirname, 'server.js'), project], { detached: true, stdio: 'ignore', windowsHide: true })
     child.unref()
     fs.writeFileSync(pidFile, String(child.pid))
+    // "On" is said only once the server answers. It ends at once when the port is taken by
+    // a program that does not answer; a large project may need a few seconds to be read.
+    let ended = false
+    child.once('exit', () => (ended = true))
+    for (const until = Date.now() + 8000; !(await watched());) {
+      if (ended || Date.now() > until) {
+        try { process.kill(child.pid) } catch {} // already gone
+        fs.rmSync(pidFile, { force: true })
+        return fail(`The simulator did not start: port ${PORT} may be in use by another program.`)
+      }
+      await new Promise(ok => setTimeout(ok, 200))
+    }
   }
   console.log(`Simulator on for ${project}\nOpen http://localhost:${PORT}`)
 }

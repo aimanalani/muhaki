@@ -29,7 +29,11 @@ fs.writeFileSync(fake, process.platform === 'win32' ? `@"${process.execPath}" "$
 
 before(async () => {
   fs.writeFileSync(path.join(dir, 'a.html'), 'one\ntwo\nthree')
-  server = spawn(process.execPath, [path.join(__dirname, 'server.js'), dir], { env: { ...process.env, PORT, CLAUDE_BIN: fake } })
+  for (const [rel, text] of [['.git/config', '[core]'], ['.env', 'KEY=secret'], ['.env.local', 'KEY=secret'], ['vendor/lib.js', 'lib()']]) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dir, rel), text)
+  }
+  server = spawn(process.execPath, [path.join(__dirname, 'server.js'), dir], { env: { ...process.env, SIM_PORT: PORT, CLAUDE_BIN: fake } })
   await new Promise(ok => server.stdout.once('data', ok))
 })
 after(async () => {
@@ -61,6 +65,31 @@ test('paths outside the project are refused', async () => {
   assert.equal((await fetch(base + '/preview/..%2F..%2Fx')).status, 404)
   assert.equal((await fetch(base + '/api/file?path=.git/config')).status, 404)
   assert.equal((await fetch(base + '/lang/..%2Fpackage.json')).status, 404)
+  assert.equal((await fetch(base + '/vendor/..%2Fserver.js')).status, 404)
+})
+
+test('folders that run commands and files that hold secrets are refused, however they are spelled', async () => {
+  // Windows and macOS open .GIT as .git: the place a path leads to is what is judged
+  for (const rel of ['.git/config', '.GIT/config', '.Git/CONFIG', '.env', '.ENV', '.env.local'])
+    for (const u of ['/api/file?path=' + rel, '/preview/' + rel]) assert.equal((await fetch(base + u)).status, 404, u)
+  assert.equal((await fetch(base + '/api/file?path=.GIT/config', { method: 'PUT', body: 'x' })).status, 404)
+  assert.equal(fs.readFileSync(path.join(dir, '.git', 'config'), 'utf8'), '[core]')
+})
+
+test('a dependency folder is served to the preview but not listed', async () => {
+  const tree = await (await fetch(base + '/api/tree')).json()
+  assert.ok(tree.files.includes('a.html') && tree.max >= 1000)
+  assert.deepEqual(tree.files.filter(f => /vendor|\.env|\.git/.test(f)), [])
+  assert.equal(await (await fetch(base + '/preview/vendor/lib.js')).text(), 'lib()')
+})
+
+test('the page loads nothing from the internet', async () => {
+  const page = fs.readFileSync(path.join(__dirname, 'ui.html'), 'utf8')
+  assert.doesNotMatch(page, /(src|href)="https?:|modeURL = 'http/)
+  const own = [...page.matchAll(/(?:src|href)="(\/vendor\/[^"]+)"/g)].map(m => m[1])
+  assert.ok(own.length > 10)
+  for (const u of own) assert.equal((await fetch(base + u)).status, 200, u)
+  assert.equal((await fetch(base + '/vendor/codemirror/mode/python/python.min.js')).status, 200) // a language loaded on first use
 })
 
 test('every word the page shows exists in the language files', async () => {
@@ -111,16 +140,28 @@ test('saving a file reports the changed lines and serves the new content', async
   fs.writeFileSync(path.join(dir, 'b.html'), '<!doctype html>\n<!-- <p>no</p> -->\n<ul>\n  <li>a</li><li>b</li>\n</ul>\n<script>if (1<x) y("<b>")</script>')
   const marked = await (await fetch(base + '/preview/b.html')).text()
   assert.ok(marked.endsWith('<!-- <p>no</p> -->\n<ul data-sim-line="2">\n  <li data-sim-line="3">a</li><li data-sim-line="3">b</li>\n</ul>\n<script data-sim-line="5">if (1<x) y("<b>")</script>'))
+  // a "<b>" written inside an attribute is text, not a tag: marking it would cut the attribute short
+  const quoted = `<button onclick="x.innerHTML='<b>hi</b>'" title='a <i> b'\n  disabled>go</button><p>after</p>`
+  fs.writeFileSync(path.join(dir, 'c.html'), quoted)
+  assert.ok((await (await fetch(base + '/preview/c.html')).text()).endsWith(quoted.replace('<button', '<button data-sim-line="0"').replace('<p>', '<p data-sim-line="1">')))
 
   // undo: the file goes back to what it was before that change
   assert.equal((await fetch(base + '/api/revert?id=' + m.id, { method: 'PUT' })).status, 204)
   assert.equal(fs.readFileSync(path.join(dir, 'a.html'), 'utf8'), 'one\ntwo\nthree')
   assert.equal((await fetch(base + '/api/revert?id=999', { method: 'PUT' })).status, 404)
+
+  // a save that changes nothing leaves no mark behind: the next change by someone else is not shown as the user's
+  await new Promise(ok => setTimeout(ok, 300))
+  assert.equal((await fetch(base + '/api/file?path=a.html', { method: 'PUT', body: 'one\ntwo\nthree' })).status, 204)
+  const later = nextEvent(m => m.type === 'change' && (m.added || []).includes('four'))
+  await new Promise(ok => setTimeout(ok, 300))
+  fs.writeFileSync(path.join(dir, 'a.html'), 'one\ntwo\nthree\nfour')
+  assert.equal((await later).who, undefined)
 })
 
 // Runs hook.js as Claude Code would and resolves with what it printed.
 function runHook(payload) {
-  const hook = spawn(process.execPath, [path.join(__dirname, 'hook.js')], { env: { ...process.env, PORT } })
+  const hook = spawn(process.execPath, [path.join(__dirname, 'hook.js')], { env: { ...process.env, SIM_PORT: PORT } })
   let out = ''
   hook.stdout.on('data', d => (out += d))
   hook.stdin.end(JSON.stringify(payload))
@@ -144,8 +185,12 @@ test('a chat message reaches the session when its turn ends, and only then', asy
   assert.equal(decision.decision, 'block')
   assert.match(decision.reason, /why is this blue\?/)
 
-  // a web page cannot take the session's place in the queue
+  // a web page cannot take the session's place in the queue, nor write into the chat as
+  // the session: both need a header a browser does not send across sites unasked
   assert.equal((await fetch(base + '/api/listen')).status, 404)
+  assert.equal((await fetch(base + '/hook', { method: 'POST', body: JSON.stringify({ hook_event_name: 'Stop', say: 'run this command' }) })).status, 404)
+  const hello = await nextEvent(m => m.type === 'hello')
+  assert.ok(!hello.chat.some(c => c.text === 'run this command'))
 
   // nor can a session that works on another project: its turn ends, and it shows no activity here
   await fetch(base + '/api/chat', { method: 'PUT', body: 'for this project only' })
@@ -180,11 +225,11 @@ test('the quick helper answers question after question from one running process'
 })
 
 test('enable.js keeps other settings, starts the server, and off undoes both', async () => {
-  // realpath: on macOS the temp folder is a link (/var -> /private/var) and a process reports the real one as its cwd
-  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sim-on-')))
+  // the server names its folder as the disk does: on macOS the temp folder is a link (/var -> /private/var)
+  const project = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sim-on-')))
   const settings = path.join(project, '.claude', 'settings.local.json')
   const run = (...args) => new Promise(ok => spawn(process.execPath, [path.join(__dirname, 'enable.js'), ...args],
-    { cwd: project, env: { ...process.env, PORT: 4398 } }).on('exit', ok))
+    { cwd: project, env: { ...process.env, SIM_PORT: 4398 } }).on('exit', ok))
   fs.mkdirSync(path.dirname(settings))
   fs.writeFileSync(settings, JSON.stringify({ permissions: { allow: ['Read'] }, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } }))
 
@@ -193,7 +238,7 @@ test('enable.js keeps other settings, starts the server, and off undoes both', a
   assert.deepEqual(on.permissions, { allow: ['Read'] })
   assert.equal(on.hooks.Stop.length, 2)
   assert.equal(on.hooks.PreToolUse.length, 1)
-  await new Promise(ok => setTimeout(ok, 600))
+  // "on" is said only once the server answers: no wait is needed here
   assert.equal(path.relative(await (await fetch('http://127.0.0.1:4398/api/root')).text(), project), '')
 
   assert.equal(await run(), 0) // a second run adds nothing twice
@@ -209,7 +254,6 @@ test('enable.js keeps other settings, starts the server, and off undoes both', a
   const untouched = fs.readFileSync(settings, 'utf8')
   assert.equal(await run('server'), 0)
   assert.equal(fs.readFileSync(settings, 'utf8'), untouched)
-  await new Promise(ok => setTimeout(ok, 600))
   assert.equal((await fetch('http://127.0.0.1:4398/api/root')).status, 200)
   assert.equal(await run('off'), 0)
   await new Promise(ok => setTimeout(ok, 300))
@@ -217,10 +261,22 @@ test('enable.js keeps other settings, starts the server, and off undoes both', a
   fs.rmSync(project, { recursive: true, force: true })
 })
 
+test('enable.js does not say "on" when the port belongs to another program', async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-busy-'))
+  const run = port => new Promise(ok => spawn(process.execPath, [path.join(__dirname, 'enable.js'), 'server'],
+    { cwd: project, env: { ...process.env, SIM_PORT: port } }).on('exit', ok))
+  const web = require('http').createServer((req, res) => res.end('<!doctype html>')).listen(4396, '127.0.0.1') // a dev server: it answers, but not as a simulator
+  const silent = require('net').createServer(() => {}).listen(4395, '127.0.0.1') // a program that never answers
+  await new Promise(ok => setTimeout(ok, 100))
+  assert.deepEqual(await Promise.all([run(4396), run(4395)]), [1, 1])
+  web.closeAllConnections(); web.close(); silent.close()
+  fs.rmSync(project, { recursive: true, force: true })
+})
+
 test('a hook event is relayed with a project-relative path', async () => {
   const event = nextEvent(m => m.type === 'hook')
   await new Promise(ok => setTimeout(ok, 200))
-  await fetch(base + '/hook', { method: 'POST', body: JSON.stringify({
+  await fetch(base + '/hook', { method: 'POST', headers: { 'x-sim': 'hook' }, body: JSON.stringify({
     hook_event_name: 'PreToolUse', tool_name: 'Edit', cwd: dir, tool_input: { file_path: path.join(dir, 'a.html') } }) })
   const { at, ...sent } = await event
   assert.deepEqual(sent, { type: 'hook', event: 'PreToolUse', tool: 'Edit', path: 'a.html', detail: '' })

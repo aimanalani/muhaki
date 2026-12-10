@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulator</title>
 <!-- shortcut: the editor loads from a CDN, so the page needs internet; vendor the files to work offline. -->
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/dialog/dialog.min.css">
+<link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
+<link rel="stylesheet" href="/vendor/codemirror/theme/material-darker.min.css">
+<link rel="stylesheet" href="/vendor/codemirror/addon/dialog/dialog.min.css">
 <style>
   /* --dir: the reading direction of the chosen language; the three columns keep their order either way */
   :root { --dir: ltr; --bg: #0b1220; --panel: #111a2e; --raised: #17233d; --line: #22304d; --text: #e3e9f5; --dim: #8494b0; --accent: #6ea8ff; --ok: #5fd08a; --bad: #ff8f8f; --warn: #f2c66d; }
@@ -56,6 +56,7 @@
   #tree, #hits, .pane { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 0; }
   #tree div, #tree button { display: block; width: 100%; padding: 2px 10px; border: 0; background: none; font: 13px Consolas, monospace; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #tree div { color: var(--dim); }
+  #tree div.cut { white-space: normal; padding-top: 8px; }
   #tree button, #hits button, #tabs button, #nav button, .act { cursor: pointer; }
   #tree small { margin-left: 8px; color: var(--dim); font: 11px "Segoe UI", Tahoma, sans-serif; }
   #tree button:hover, #hits button:hover, #log button:hover { background: var(--line); }
@@ -177,22 +178,22 @@
   </section>
 </main>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/meta.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/mode/loadmode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/xml-fold.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closetag.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/dialog/dialog.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/search.min.js"></script>
+<script src="/vendor/codemirror/codemirror.min.js"></script>
+<script src="/vendor/codemirror/mode/meta.min.js"></script>
+<script src="/vendor/codemirror/addon/mode/loadmode.min.js"></script>
+<script src="/vendor/codemirror/mode/xml/xml.min.js"></script>
+<script src="/vendor/codemirror/mode/javascript/javascript.min.js"></script>
+<script src="/vendor/codemirror/mode/css/css.min.js"></script>
+<script src="/vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
+<script src="/vendor/codemirror/addon/edit/closebrackets.min.js"></script>
+<script src="/vendor/codemirror/addon/edit/matchbrackets.min.js"></script>
+<script src="/vendor/codemirror/addon/fold/xml-fold.min.js"></script>
+<script src="/vendor/codemirror/addon/edit/closetag.min.js"></script>
+<script src="/vendor/codemirror/addon/selection/active-line.min.js"></script>
+<script src="/vendor/codemirror/addon/comment/comment.min.js"></script>
+<script src="/vendor/codemirror/addon/dialog/dialog.min.js"></script>
+<script src="/vendor/codemirror/addon/search/searchcursor.min.js"></script>
+<script src="/vendor/codemirror/addon/search/search.min.js"></script>
 <script type="module">
 const $ = id => document.getElementById(id)
 
@@ -236,13 +237,13 @@ const fetchText = async p => { const r = await fetch(fileUrl(p)); return r.ok ? 
 const linesOf = m => m.to - m.from > 1 ? t('lines', m.from + 1, m.to) : m.to > m.from ? t('line', m.from + 1) : ''
 const DECL =/^\s*(--[\w-]+|[a-z-]+)\s*:\s*(.+?);?\s*$/ // one "property: value" line of a CSS rule
 
-CodeMirror.modeURL = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/%N/%N.min.js'
+CodeMirror.modeURL = '/vendor/codemirror/mode/%N/%N.min.js'
 const cm = CodeMirror($('editor'), {
   lineNumbers: true, lineWrapping: true, theme: 'material-darker',
   autoCloseBrackets: true, autoCloseTags: true, matchBrackets: true, styleActiveLine: true,
   extraKeys: { 'Ctrl-S': () => save(), 'Cmd-S': () => save(), 'Ctrl-/': 'toggleComment', 'Cmd-/': 'toggleComment' },
 })
-let files = [], current = null, saved = null, hot = null, saveTimer = 0, reloadTimer = 0, treeTimer = 0, lastLine = null
+let files = [], maxFiles = 0, current = null, saved = null, eol = '\n', hot = null, saveTimer = 0, reloadTimer = 0, treeTimer = 0, lastLine = null
 let lastTool = { path: null, at: 0 } // the file the assistant last announced it would touch
 let pointed = null // what the user points at: sent with their next request or chat message
 let working = null, workText = '', workStart = 0 // the chat's progress line, while a message sent from here is being handled
@@ -353,10 +354,11 @@ function paintTree() {
     btn.onclick = () => { show(f); if (isPage(f)) { pin(''); preview(previewUrl(f)) } } // choosing a page also shows it
     tree.append(btn)
   }
+  if (maxFiles && files.length >= maxFiles) tree.append(el('div', t('treeCut', maxFiles), 'cut'))
 }
 
 async function loadTree() {
-  files = await (await fetch('/api/tree')).json()
+  ({ files, max: maxFiles } = await (await fetch('/api/tree')).json())
   paintTree()
 }
 
@@ -383,7 +385,7 @@ $('find').onsubmit = e => { e.preventDefault(); search() }
 
 async function save() {
   clearTimeout(saveTimer); saveTimer = 0
-  const text = cm.getValue()
+  const text = cm.getValue(eol) // with the file's own line endings: the editor alone would turn every CRLF into LF
   if (current === null || text === saved) return
   saved = text
   const r = await fetch(fileUrl(current), { method: 'PUT', body: text })
@@ -399,7 +401,8 @@ async function show(path, range) {
   const text = await r.text()
   if (path === current && text === saved) return false
   clearTimeout(saveTimer); saveTimer = 0 // an outside change to the open file wins over an unsaved keystroke
-  current = path; saved = text; linked = []
+  // shortcut: a file that mixes both line endings is saved with CRLF throughout
+  current = path; saved = text; linked = []; eol = text.includes('\r\n') ? '\r\n' : '\n'
   $('fname').textContent = path
   $('state').textContent = ''
   $('role').textContent = (ROLES[ext(path)] || [0, t('projectFile')])[1]
@@ -615,7 +618,7 @@ for (const q of QUESTIONS) $('quick').append(act(q, () => sendChat(q)))
 // Every opening tag of an HTML source, in order: [{ name, pos }]. Comments and the
 // insides of <script>/<style> are skipped, so the Nth <h2> here is the Nth h2 in the page.
 function scanTags(src) {
-  const out = [], re = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)/gi
+  const out = [], re = /<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)(?:"[^"]*"|'[^']*'|[^>"'])*/gi // a tag is taken whole, as the server does
   for (let m; (m = re.exec(src));) if (m[1] || m[2]) out.push({ name: (m[1] || m[2]).toLowerCase(), pos: m.index })
   return out
 }

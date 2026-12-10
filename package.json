@@ -6,9 +6,9 @@
   "bin": { "muhaki": "enable.js" },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test --test-timeout=60000"
   },
   "engines": { "node": ">=20" },
-  "files": ["server.js", "hook.js", "enable.js", "ui.html", "lang", "hooks", "skills", ".claude-plugin"],
+  "files": ["server.js", "hook.js", "enable.js", "ui.html", "lang", "vendor", "hooks", "skills", ".claude-plugin"],
   "keywords": ["claude-code", "live-preview", "learning", "inspector", "hooks"]
 }

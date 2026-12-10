@@ -39,7 +39,7 @@ node /path/to/muhaki/enable.js off    # removes them and stops the server
 node /path/to/muhaki/server.js /path/to/your/project
 ```
 
-`PORT` changes the port (default 4321).
+`SIM_PORT` changes the port (default 4321).
 
 ## What it gives you
 
@@ -83,16 +83,17 @@ Static HTML pages are served from `/preview/<path>`. For a project with its own 
 ## Security
 
 - The server listens on `127.0.0.1` only and answers only to a loopback `Host`.
-- Files are written through `PUT` only, which a browser does not send across sites without asking the server first; paths outside the project, and `.git`, `.claude` and `node_modules`, are refused.
+- Files are written through `PUT` only, which a browser does not send across sites without asking the server first; paths outside the project, and `.git`, `.claude`, `node_modules` and `.env` files, are refused, however their names are spelled.
+- Session events and chat messages are accepted only with a header a web page cannot send across sites.
 - It serves sessions working inside its own project and ignores the others.
-- The previewed page shares the server's origin, so its scripts could write project files too. **Do not preview projects you do not trust.**
+- The page loads no code from the internet: the editor (CodeMirror) ships in `vendor/`.
+- The previewed page shares the server's origin. Every script it loads, including third-party ones (analytics, widgets, CDN libraries), can therefore read and write the project's files and send a chat message to your session as if you had typed it. **Do not preview projects or scripts you do not trust.**
 
 ## Known limits
 
 - The inspector and page messages work with pages served from `/preview/`, not with an outside dev server.
 - A part built by a script at run time has no line in the HTML file: the inspector points to the part it was built inside, and searches the project for its text. When that text is glued together from pieces, the source shown is a guess and says so.
-- The editor (CodeMirror) loads from a CDN, so the page needs internet access.
-- Files over 300 KB are listed without diff or search.
+- Files over 300 KB are listed without diff or search. The file list stops at 3000 files, and dependency folders (`vendor`, `.venv`, `venv`, `__pycache__`, `target`) are not listed: the preview can still load from them.
 - The undo history is in memory: it is gone when the server restarts.
 - The session chat relies on the Stop hook's `block` decision to hand your message to the session. A session waits up to 25 minutes for the next one.
 

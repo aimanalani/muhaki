@@ -59,6 +59,7 @@
     "loadFailed": "Could not load the file",
     "noResults": "No results.",
     "first200": "Only the first 200 results are shown.",
+    "treeCut": "Only the first {0} files are listed. The rest of the project is still there.",
     "saved": "Saved",
     "saveFailed": "Could not save",
     "unsaved": "Not saved yet",

@@ -29,9 +29,9 @@ process.stdin.on('data', d => (body += d)).on('end', () => {
       body = JSON.stringify(h)
     }
   } catch {}
-  const http = require('http'), to = { host: '127.0.0.1', port: process.env.PORT || 4321, timeout: 500 }
+  const http = require('http'), to = { host: '127.0.0.1', port: process.env.SIM_PORT || 4321, timeout: 500 }
   const quiet = req => req.on('error', () => {}).on('timeout', () => req.destroy())
-  quiet(http.request({ ...to, path: '/hook', method: 'POST' }, res => {
+  quiet(http.request({ ...to, path: '/hook', method: 'POST', headers: { 'x-sim': 'hook' } }, res => {
     res.resume()
     // The turn just ended: ask the simulator's chat for the user's next message. The
     // simulator answers at once when its chat is not in use, and holds the request while
